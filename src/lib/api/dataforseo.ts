@@ -218,6 +218,69 @@ export async function getTaskResults(taskId: string): Promise<{
 }
 
 /**
+ * Three-way result for a single task lookup via task_get/advanced/{id}.
+ *
+ * This is the primary mechanism the poller now uses (instead of tasks_ready),
+ * because tasks_ready is capped at 1000 IDs per call and gets clogged by
+ * orphan tasks from old/cancelled scans, blocking newer tasks from ever
+ * being visible.
+ *
+ * Calling task_get on a completed task also "consumes" it from the
+ * tasks_ready queue, which is a nice side effect — it gradually clears
+ * orphan backlogs as we work through our own pending tasks.
+ */
+export type TaskFetchOutcome =
+  | { state: 'done'; items: DataForSeoMapItem[]; totalCount: number }
+  | { state: 'queued'; statusCode: number; statusMessage: string }
+  | { state: 'error'; statusCode: number; statusMessage: string };
+
+/**
+ * Fetches a single task's result. Does NOT throw for "still in queue" —
+ * returns { state: 'queued' } instead so the poller can keep iterating.
+ *
+ * DataForSEO task status codes of interest:
+ *   20000        Ok (results ready)
+ *   40100/40200  Authentication / billing
+ *   40400        Task not found
+ *   40500        Internal task error
+ *   40602        Task in queue (still processing)
+ *   40700        Task handed off / in progress
+ */
+export async function fetchTaskResult(taskId: string): Promise<TaskFetchOutcome> {
+  try {
+    const response = await dataForSeoApi.get(
+      `/serp/google/maps/task_get/advanced/${taskId}`,
+      { validateStatus: () => true },
+    );
+
+    const envelopeCode = response.data?.status_code;
+    const task = response.data?.tasks?.[0];
+    const taskCode: number = task?.status_code ?? envelopeCode ?? 0;
+    const taskMsg: string = task?.status_message ?? response.data?.status_message ?? 'unknown';
+
+    if (taskCode === 20000) {
+      const result = task?.result?.[0];
+      return {
+        state: 'done',
+        items: result?.items || [],
+        totalCount: result?.items_count || 0,
+      };
+    }
+
+    // Anything 4xxxx that means "still processing" → queued.
+    // 40602 = Task In Queue; 40700 = Task In Progress.
+    if (taskCode === 40602 || taskCode === 40700) {
+      return { state: 'queued', statusCode: taskCode, statusMessage: taskMsg };
+    }
+
+    return { state: 'error', statusCode: taskCode, statusMessage: taskMsg };
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : 'Unknown error';
+    return { state: 'error', statusCode: 0, statusMessage: msg };
+  }
+}
+
+/**
  * Checks the status of a specific task without retrieving full results.
  * Uses the tasks_ready endpoint filtered by tag.
  */

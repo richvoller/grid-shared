@@ -12,6 +12,7 @@ import { GridPoint } from '@/types';
 import dynamic from 'next/dynamic';
 import { BusinessSearch } from '@/components/business-search';
 import { KeywordManager } from '@/components/keyword-manager';
+import { ScanCostEstimator } from '@/components/scan-cost-estimator';
 import { ScheduleManager, ScanSchedule } from '@/components/keyword-manager/schedule-manager';
 import { useJsApiLoader } from '@react-google-maps/api';
 
@@ -37,6 +38,7 @@ export default function NewGridPage() {
     timeOfDay: '09:00',
     scanImmediately: true,
   });
+  const [isSaving, setIsSaving] = useState(false);
 
   // Load Google Maps script globally here so Autocomplete works
   const { isLoaded } = useJsApiLoader({
@@ -82,11 +84,13 @@ export default function NewGridPage() {
   };
 
   const handleSave = async (triggerScan: boolean) => {
+    if (isSaving) return; // guard against double-clicks / React StrictMode double-invocation
     if (!businessName || keywords.length === 0 || !placeId) {
       alert('Please fill out the business name and add at least one keyword.');
       return;
     }
 
+    setIsSaving(true);
     try {
       // 1. Save the Grid
       const gridResponse = await fetch('/api/grids', {
@@ -136,6 +140,7 @@ export default function NewGridPage() {
       console.error('Error saving grid:', error);
       const errorMessage = error instanceof Error ? error.message : 'Unknown error';
       alert(`Error: ${errorMessage}`);
+      setIsSaving(false);
     }
   };
 
@@ -151,8 +156,8 @@ export default function NewGridPage() {
         {step === 2 && (
           <div className="flex gap-2">
             <Button variant="ghost" className="text-slate-400 hover:text-slate-200 hover:bg-slate-800" onClick={() => setStep(1)}>Back</Button>
-            <Button variant="outline" className="border-slate-700 text-slate-300 hover:bg-slate-800 hover:text-slate-100" onClick={() => handleSave(false)}>Save Progress</Button>
-            <Button className="bg-slate-100 text-slate-900 hover:bg-white" onClick={() => handleSave(true)}>Save & Scan</Button>
+            <Button variant="outline" className="border-slate-700 text-slate-300 hover:bg-slate-800 hover:text-slate-100" disabled={isSaving} onClick={() => handleSave(false)}>{isSaving ? 'Saving...' : 'Save Progress'}</Button>
+            <Button className="bg-slate-100 text-slate-900 hover:bg-white" disabled={isSaving} onClick={() => handleSave(true)}>{isSaving ? 'Saving...' : 'Save & Scan'}</Button>
           </div>
         )}
       </div>
@@ -244,6 +249,14 @@ export default function NewGridPage() {
             <KeywordManager 
               keywords={keywords}
               onChange={setKeywords}
+            />
+          </div>
+
+          {/* Estimated cost */}
+          <div className="w-full max-w-4xl mx-auto">
+            <ScanCostEstimator
+              activePoints={points.filter(p => p.active).length}
+              keywordCount={keywords.length}
             />
           </div>
         </div>

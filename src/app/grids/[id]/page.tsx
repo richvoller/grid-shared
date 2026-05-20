@@ -4,6 +4,7 @@ import { use, useEffect, useState } from 'react';
 import { DashboardLayout } from '@/components/layout/dashboard-layout';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Play, Settings, PanelLeftClose, PanelLeftOpen, X, Eye } from 'lucide-react';
 import { useJsApiLoader } from '@react-google-maps/api';
 import dynamic from 'next/dynamic';
@@ -55,6 +56,7 @@ export default function GridDetailsPage({ params }: { params: Promise<{ id: stri
   const [rightSidebarOpen, setRightSidebarOpen] = useState(true);
   const [selectedPointIndex, setSelectedPointIndex] = useState<number>(-1);
   const [viewedCompetitor, setViewedCompetitor] = useState<RankingItem | null>(null);
+  const [isStartingScan, setIsStartingScan] = useState(false);
 
   const { isLoaded } = useJsApiLoader({
     id: 'google-map-script',
@@ -97,6 +99,8 @@ export default function GridDetailsPage({ params }: { params: Promise<{ id: stri
   }
 
   const handleRunScan = async () => {
+    if (isStartingScan) return; // guard against double-clicks
+    setIsStartingScan(true);
     try {
       const response = await fetch('/api/scans', {
         method: 'POST',
@@ -114,6 +118,8 @@ export default function GridDetailsPage({ params }: { params: Promise<{ id: stri
       console.error('Failed to start scan:', error);
       const errorMessage = error instanceof Error ? error.message : 'Unknown error';
       alert(`Error starting scan: ${errorMessage}`);
+    } finally {
+      setIsStartingScan(false);
     }
   };
 
@@ -199,17 +205,28 @@ export default function GridDetailsPage({ params }: { params: Promise<{ id: stri
             <h2 className="text-lg font-bold tracking-tight text-slate-100">{grid.name}</h2>
             <Badge variant="secondary" className="text-xs bg-slate-800 text-slate-300 border-slate-700">{grid.grid_size}x{grid.grid_size}</Badge>
             <span className="text-xs text-slate-500">{grid.radius_meters}m</span>
-            <div className="flex gap-1 items-center ml-2">
-              {grid.keywords?.map((kw: string) => (
-                <Badge 
-                  key={kw} 
-                  variant={selectedKeyword === kw ? "default" : "outline"} 
-                  className={`text-xs cursor-pointer ${selectedKeyword === kw ? 'bg-blue-600 text-white border-blue-600' : 'bg-transparent text-slate-400 border-slate-600 hover:bg-slate-800 hover:text-slate-200'}`}
-                  onClick={() => setSelectedKeyword(kw)}
-                >
-                  {kw}
-                </Badge>
-              ))}
+            <div className="ml-2 min-w-0">
+              {grid.keywords && grid.keywords.length > 0 && (
+                <Select value={selectedKeyword} onValueChange={setSelectedKeyword}>
+                  <SelectTrigger
+                    size="sm"
+                    className="h-7 text-xs bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700 max-w-[260px]"
+                  >
+                    <SelectValue placeholder="Select keyword" />
+                  </SelectTrigger>
+                  <SelectContent className="bg-slate-900 border-slate-700 text-slate-200 max-h-[60vh]">
+                    {grid.keywords.map((kw: string) => (
+                      <SelectItem
+                        key={kw}
+                        value={kw}
+                        className="text-xs focus:bg-slate-800 focus:text-slate-100"
+                      >
+                        {kw}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
             </div>
           </div>
           <div className="flex gap-2 items-center">
@@ -221,8 +238,8 @@ export default function GridDetailsPage({ params }: { params: Promise<{ id: stri
             <Button variant="ghost" size="sm" className="text-slate-400 hover:text-slate-200 hover:bg-slate-800" onClick={() => window.location.href = `/grids/${grid.id}/edit`}>
               <Settings className="h-4 w-4" />
             </Button>
-            <Button size="sm" className="bg-slate-100 text-slate-900 hover:bg-white" onClick={handleRunScan}>
-              <Play className="mr-1 h-3.5 w-3.5" /> Scan
+            <Button size="sm" className="bg-slate-100 text-slate-900 hover:bg-white" disabled={isStartingScan} onClick={handleRunScan}>
+              <Play className="mr-1 h-3.5 w-3.5" /> {isStartingScan ? 'Starting...' : 'Scan'}
             </Button>
             <Button
               variant="ghost"

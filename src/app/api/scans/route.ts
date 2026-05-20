@@ -202,7 +202,11 @@ export async function POST(request: Request) {
       }
     }
 
-    // 1. Create a Scan record in Supabase
+    // 1. Create a Scan record in Supabase.
+    //    A partial unique index on scans(grid_id) WHERE status IN ('pending','processing')
+    //    enforces "only one active scan per grid" at the DB level, so even
+    //    two simultaneous POSTs (double-click, retry, React StrictMode, etc.)
+    //    can never both succeed. Postgres unique-violation = SQLSTATE 23505.
     const { data: scan, error: scanError } = await supabase
       .from('scans')
       .insert({
@@ -214,6 +218,12 @@ export async function POST(request: Request) {
       .single();
 
     if (scanError || !scan) {
+      if (scanError?.code === '23505') {
+        return NextResponse.json(
+          { error: 'A scan is already in progress for this grid. Please wait for it to complete.' },
+          { status: 409 }
+        );
+      }
       throw new Error(`Error creating scan: ${scanError?.message}`);
     }
 
